@@ -1,0 +1,155 @@
+"""
+Person Detection Module - YOLO v8
+Detección de personas usando YOLOv8
+"""
+
+import cv2
+import numpy as np
+from ultralytics import YOLO
+import os
+
+class PersonDetector:
+    def __init__(self, model_path='weights/yolov8n.pt'):
+        """
+        Inicializa el detector YOLO
+        Args:
+            model_path: Ruta al modelo YOLO (por defecto yolov8n - nano, más rápido)
+        """
+        self.model_path = model_path
+        self.model = None
+        self.confidence_threshold = 0.5
+        
+        # Cargar modelo
+        self.load_model()
+    
+    def load_model(self):
+        """Carga el modelo YOLO"""
+        try:
+            # Si no existe, descarga automáticamente
+            if not os.path.exists(self.model_path):
+                print("📥 Descargando modelo YOLOv8n...")
+                os.makedirs(os.path.dirname(self.model_path), exist_ok=True)
+            
+            self.model = YOLO('yolov8n.pt')  # Modelo nano (más rápido)
+            print("✅ Modelo YOLO cargado")
+            
+        except Exception as e:
+            print(f"❌ Error cargando YOLO: {e}")
+            self.model = None
+    
+    def detect(self, frame):
+        """
+        Detecta personas en un frame
+        Args:
+            frame: Frame de OpenCV (BGR)
+        Returns:
+            persons: Lista de detecciones [(x1, y1, x2, y2, confidence), ...]
+            annotated_frame: Frame con anotaciones dibujadas
+        """
+        if self.model is None:
+            return [], frame
+        
+        try:
+            # Ejecutar detección
+            results = self.model(frame, verbose=False)
+            
+            persons = []
+            annotated_frame = frame.copy()
+            
+            # Procesar resultados
+            for result in results:
+                boxes = result.boxes
+                
+                for box in boxes:
+                    # Clase 0 = persona en COCO dataset
+                    if int(box.cls[0]) == 0:
+                        confidence = float(box.conf[0])
+                        
+                        if confidence >= self.confidence_threshold:
+                            # Coordenadas
+                            x1, y1, x2, y2 = box.xyxy[0].cpu().numpy()
+                            persons.append((
+                                int(x1), int(y1),
+                                int(x2), int(y2),
+                                confidence
+                            ))
+                            
+                            # Dibujar en frame
+                            cv2.rectangle(
+                                annotated_frame,
+                                (int(x1), int(y1)),
+                                (int(x2), int(y2)),
+                                (0, 255, 0),
+                                2
+                            )
+                            
+                            # Texto
+                            label = f"Persona {confidence:.2f}"
+                            cv2.putText(
+                                annotated_frame,
+                                label,
+                                (int(x1), int(y1) - 10),
+                                cv2.FONT_HERSHEY_SIMPLEX,
+                                0.5,
+                                (0, 255, 0),
+                                2
+                            )
+            
+            return persons, annotated_frame
+            
+        except Exception as e:
+            print(f"❌ Error en detección YOLO: {e}")
+            return [], frame
+    
+    def detect_realtime(self, camera_index=0, window_name="YOLO Detection"):
+        """
+        Detección en tiempo real desde cámara
+        Args:
+            camera_index: Índice de la cámara (0 por defecto)
+            window_name: Nombre de la ventana
+        """
+        cap = cv2.VideoCapture(camera_index)
+        
+        if not cap.isOpened():
+            print("❌ No se pudo abrir la cámara")
+            return
+        
+        print("🎥 Presiona 'q' para salir")
+        
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            
+            persons, annotated = self.detect(frame)
+            
+            # Mostrar contador
+            cv2.putText(
+                annotated,
+                f"Personas: {len(persons)}",
+                (10, 30),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                1,
+                (0, 255, 0),
+                2
+            )
+            
+            cv2.imshow(window_name, annotated)
+            
+            if cv2.waitKey(1) & 0xFF == ord('q'):
+                break
+        
+        cap.release()
+        cv2.destroyAllWindows()
+    
+    def set_confidence(self, threshold):
+        """Establece el umbral de confianza"""
+        self.confidence_threshold = threshold
+        print(f"✅ Umbral de confianza: {threshold}")
+
+if __name__ == "__main__":
+    # Test
+    detector = PersonDetector()
+    print("Iniciando detección en tiempo real...")
+    print("Presiona 'q' para salir")
+    detector.detect_realtime()
